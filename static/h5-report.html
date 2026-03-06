@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>设备报修</title>
+  <link rel="stylesheet" href="./h5-style.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <h1>设备报修</h1>
+      <p class="sub">请填写关键信息，我们会尽快联系您。</p>
+    </header>
+
+    <section class="card">
+      <div class="form">
+        <label>联系人姓名<input id="contact_name" placeholder="例如：张三" /></label>
+        <label>联系电话<input id="contact_phone" placeholder="手机号/座机" /></label>
+        <div class="inline">
+          <input id="sms_code" placeholder="短信验证码" />
+          <button id="sendCodeBtn" type="button" class="ghost">发送验证码</button>
+        </div>
+        <label>设备SN（系列号，必填）<input id="device_sn" placeholder="设备序列号" required /></label>
+        <label>产品型号<input id="product_model" list="synaireModels" placeholder="如：A20" /></label>
+        <datalist id="synaireModels">
+    <option value="A20"></option>
+    <option value="A20 Plus"></option>
+    <option value="ST25 Auto"></option>
+    <option value="ST30 Auto for Her"></option>
+    <option value="ST35 Auto"></option>
+    <option value="ST25"></option>
+    <option value="ST25 Pro"></option>
+    <option value="ST30"></option>
+    <option value="ST30 Pro"></option>
+    <option value="ST30 Max"></option>
+        </datalist>
+        <label>报修渠道
+          <select id="report_channel">
+            <option value="phone">电话</option>
+            <option value="wechat">微信</option>
+            <option value="email">邮件</option>
+            <option value="onsite">现场</option>
+            <option value="other">其他</option>
+          </select>
+        </label>
+        <label>问题描述<textarea id="description" rows="4" placeholder="请尽量描述现象/错误码/发生时间"></textarea></label>
+        <label>现场图片/附件（可选）<input id="images" type="file" accept="image/*" multiple /></label>
+        <button id="submitBtn">提交报修</button>
+        <p id="msg" class="muted"></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="form">
+        <label>工单号<input id="status_no" placeholder="例如：WO-20250213-1234" /></label>
+        <label>联系电话<input id="status_phone" placeholder="报修时的联系方式" /></label>
+        <button id="statusBtn">查询工单状态</button>
+        <p id="statusMsg" class="muted"></p>
+        <div id="statusTimeline" class="timeline"></div>
+      </div>
+    </section>
+
+    <section class="note">
+      <div>提交后系统会生成工单编号。</div>
+      <div>如有紧急情况，请同时电话联系售后。</div>
+    </section>
+  </div>
+
+<script>
+function resolveApiBase() {
+  if (window.XINNAI_API_BASE && String(window.XINNAI_API_BASE).trim()) {
+    return String(window.XINNAI_API_BASE).trim().replace(/\/$/, '');
+  }
+  if (location.protocol === 'file:') {
+    return 'http://127.0.0.1:8000/api';
+  }
+  if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+    return 'http://127.0.0.1:8000/api';
+  }
+  return `${location.protocol}//${location.host}/api`;
+}
+const apiBase = resolveApiBase();
+
+function escapeHtml(str) {
+  if (!str) return '';
+  const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+  return String(str).replace(/[&<>"']/g, c => map[c]);
+}
+
+function setMsg(text) {
+  const el = document.getElementById('msg');
+  if (el) el.textContent = text;
+}
+
+function setStatusMsg(text) {
+  const el = document.getElementById('statusMsg');
+  if (el) el.textContent = text;
+}
+
+function reportUiError(error, context) {
+  const msg = (error && error.message) ? error.message : String(error || 'unknown error');
+  console.error(`[H5:${context}]`, error);
+  setStatusMsg(`页面异常：${msg}`);
+}
+
+window.addEventListener('error', (event) => {
+  reportUiError(event.error || event.message, 'error');
+});
+
+window.addEventListener('unhandledrejection', (event) => {
+  reportUiError(event.reason || 'promise rejected', 'unhandledrejection');
+});
+
+function setBtnLoading(id, loading, loadingText) {
+  const btn = document.getElementById(id);
+  if (!btn) return;
+  if (!btn.dataset.originText) btn.dataset.originText = btn.textContent;
+  btn.disabled = !!loading;
+  btn.textContent = loading ? (loadingText || '处理中...') : btn.dataset.originText;
+}
+
+function validate() {
+  const required = [
+    { label: '联系人姓名', value: document.getElementById('contact_name').value },
+    { label: '联系电话', value: document.getElementById('contact_phone').value },
+    { label: '设备SN（系列号）', value: document.getElementById('device_sn').value },
+    { label: '问题描述', value: document.getElementById('description').value },
+  ];
+  const missing = required.filter(r => !r.value || r.value.trim() === '').map(r => r.label);
+  if (missing.length) {
+    setMsg(`请填写：${missing.join('、')}`);
+    return false;
+  }
+  return true;
+}
+
+async function sendCode() {
+  const phone = document.getElementById('contact_phone').value.trim();
+  if (!phone) {
+    setMsg('请先填写联系电话');
+    return;
+  }
+  setBtnLoading('sendCodeBtn', true, '发送中...');
+  try {
+    const res = await fetch(`${apiBase}/public/send_code/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contact_phone: phone }),
+    });
+    const raw = await res.text();
+    let data = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch (e) { data = null; }
+    if (!res.ok) {
+      const msg = (data && (data.error || data.detail)) || raw || res.status;
+      setMsg(`验证码发送失败：${msg}`);
+      return;
+    }
+    setMsg(`验证码已发送，请在 ${(data && data.expires_in) || 300} 秒内填写`);
+  } catch (error) {
+    setMsg(`验证码发送失败：${error.message || '网络异常'}`);
+  } finally {
+    setBtnLoading('sendCodeBtn', false);
+  }
+}
+
+async function submitReport() {
+  if (!validate()) return;
+  setBtnLoading('submitBtn', true, '提交中...');
+  const form = new FormData();
+  form.append('contact_name', document.getElementById('contact_name').value.trim());
+  form.append('contact_phone', document.getElementById('contact_phone').value.trim());
+  form.append('sms_code', document.getElementById('sms_code').value.trim());
+  form.append('device_sn', document.getElementById('device_sn').value.trim());
+  form.append('product_model', document.getElementById('product_model').value.trim());
+  form.append('report_channel', document.getElementById('report_channel').value);
+  form.append('description', document.getElementById('description').value.trim());
+  const files = document.getElementById('images').files || [];
+  for (const f of files) {
+    form.append('files', f);
+  }
+  try {
+    const res = await fetch(`${apiBase}/public/report/`, {
+      method: 'POST',
+      body: form
+    });
+    const raw = await res.text();
+    let data = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch (e) { data = null; }
+    if (!res.ok) {
+      const msg = (data && (data.error || data.detail)) || raw || res.status;
+      return setMsg(`提交失败：${msg}`);
+    }
+    setMsg(`提交成功，工单号：${data.work_order_no}`);
+    const statusNo = document.getElementById('status_no');
+    const statusPhone = document.getElementById('status_phone');
+    if (statusNo) statusNo.value = data.work_order_no || '';
+    if (statusPhone) statusPhone.value = document.getElementById('contact_phone').value.trim();
+    setStatusMsg('已自动填入查询条件，可直接点击“查询工单状态”');
+  } catch (error) {
+    setMsg(`提交失败：${error.message || '网络异常'}`);
+  } finally {
+    setBtnLoading('submitBtn', false);
+  }
+}
+
+async function queryStatus() {
+  const no = document.getElementById('status_no').value.trim();
+  const phone = document.getElementById('status_phone').value.trim();
+  if (!no || !phone) {
+    setStatusMsg('请填写工单号与联系电话');
+    return;
+  }
+  const timelineEl = document.getElementById('statusTimeline');
+  if (timelineEl) timelineEl.innerHTML = '';
+  setBtnLoading('statusBtn', true, '查询中...');
+  try {
+    const res = await fetch(`${apiBase}/public/status/?work_order_no=${encodeURIComponent(no)}&contact_phone=${encodeURIComponent(phone)}`);
+    const raw = await res.text();
+    let data = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch (e) { data = null; }
+    if (!res.ok) {
+      const msg = (data && (data.error || data.detail)) || raw || res.status;
+      setStatusMsg(`查询失败：${msg}`);
+      return;
+    }
+
+    const statusLabel = escapeHtml(data.status_label || data.status || '-');
+    const handler = escapeHtml(data.handler || '待分派');
+    const created = data.created_at ? new Date(data.created_at).toLocaleString('zh-CN') : '-';
+    const updated = data.updated_at ? new Date(data.updated_at).toLocaleString('zh-CN') : '-';
+    const deadline = data.sla_deadline ? new Date(data.sla_deadline).toLocaleString('zh-CN') : '-';
+    const slaTip = data.sla_overdue ? '已超时' : `剩余${data.sla_remaining_hours ?? '-'}小时`;
+    const nextAction = escapeHtml(data.next_action || '-');
+    const statusMsgEl = document.getElementById('statusMsg');
+    if (statusMsgEl) {
+      statusMsgEl.textContent = '';
+      const lines = [
+        `工单号：${escapeHtml(data.work_order_no)}`,
+        `当前状态：${statusLabel}`,
+        `下一步：${nextAction}`,
+        `处理人：${handler}`,
+        `创建时间：${created}`,
+        `最近更新：${updated}`,
+        `SLA截止：${deadline}（${slaTip}）`,
+      ];
+      lines.forEach(txt => {
+        const div = document.createElement('div');
+        div.textContent = txt;
+        statusMsgEl.appendChild(div);
+      });
+    }
+
+    const timeline = data.timeline || [];
+    if (timelineEl) {
+      timelineEl.textContent = '';
+      if (!timeline.length) {
+        const hint = document.createElement('div');
+        hint.className = 'muted';
+        hint.textContent = '暂无处理记录';
+        timelineEl.appendChild(hint);
+      } else {
+        timeline.forEach(item => {
+          const time = item.time ? new Date(item.time).toLocaleString('zh-CN') : '-';
+          const label = item.label || item.action || '-';
+          const detail = item.detail || '';
+          const row = document.createElement('div');
+          row.className = `timeline-item ${item.key ? "key" : ""} action-${escapeHtml(item.action || "")}`;
+          const timeDiv = document.createElement('div');
+          timeDiv.className = 'timeline-time';
+          timeDiv.textContent = time;
+          const bodyDiv = document.createElement('div');
+          bodyDiv.className = 'timeline-body';
+          const labelDiv = document.createElement('div');
+          labelDiv.className = 'timeline-label';
+          labelDiv.textContent = label;
+          const detailDiv = document.createElement('div');
+          detailDiv.className = 'timeline-detail';
+          detailDiv.textContent = detail;
+          bodyDiv.appendChild(labelDiv);
+          bodyDiv.appendChild(detailDiv);
+          row.appendChild(timeDiv);
+          row.appendChild(bodyDiv);
+          timelineEl.appendChild(row);
+        });
+      }
+    }
+  } catch (error) {
+    setStatusMsg(`查询失败：${error.message || '网络异常'}`);
+  } finally {
+    setBtnLoading('statusBtn', false);
+  }
+}
+
+document.getElementById('submitBtn').addEventListener('click', submitReport);
+document.getElementById('sendCodeBtn').addEventListener('click', sendCode);
+document.getElementById('statusBtn').addEventListener('click', queryStatus);
+</script>
+</body>
+</html>

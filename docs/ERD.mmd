@@ -1,0 +1,87 @@
+erDiagram
+    CUSTOMER ||--o{ WORK_ORDER : creates
+    AGENT ||--o{ WORK_ORDER : owns
+    DEVICE ||--o{ WORK_ORDER : related
+    WORK_ORDER ||--o{ WARRANTY_DECISION : has
+    WORK_ORDER ||--o{ REPAIR_REPORT : has
+    WORK_ORDER ||--o{ PART_REQUEST : has
+    PART_REQUEST ||--o{ PART_RETURN : has
+
+    CUSTOMER {
+      string id
+      string name
+      string type
+      string contact_name
+      string contact_phone
+      string contact_email
+      string country
+      string region
+    }
+
+    AGENT {
+      string id
+      string name
+      string status
+      string country
+      string region
+    }
+
+    DEVICE {
+      string id
+      string model
+      string sn
+      date ship_date
+      date first_use_date
+      string warranty_policy
+    }
+
+    WORK_ORDER {
+      string id
+      string source
+      string status
+      string priority
+      date created_at
+      date closed_at
+      string owner_role
+      string handler_id
+      string warranty_status
+      string complaint_flag
+    }
+
+    WARRANTY_DECISION {
+      string id
+      date decision_date
+      string result
+      string basis
+      string decided_by
+    }
+
+    REPAIR_REPORT {
+      string id
+      string repair_type
+      string root_cause
+      string action
+      string test_method
+      string test_result
+      date finished_at
+      string engineer_id
+    }
+
+    PART_REQUEST {
+      string id
+      string part_name
+      string part_no
+      string reason
+      string decision
+      date decision_date
+      string decided_by
+    }
+
+    PART_RETURN {
+      string id
+      string part_sn
+      date return_date
+      string method
+      string result
+      string inspector
+    }

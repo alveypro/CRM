@@ -1,0 +1,25 @@
+[Unit]
+Description=Xinnai CRM Django Backend (Gunicorn)
+After=network.target
+
+[Service]
+Type=simple
+User=xinnai
+Group=xinnai
+WorkingDirectory=/opt/xinnai/xinnai-crm/backend
+EnvironmentFile=/opt/xinnai/env/backend.env
+RuntimeDirectory=xinnai
+RuntimeDirectoryMode=0755
+ExecStart=/opt/xinnai/venv/bin/gunicorn config.wsgi:application \
+  --name xinnai-crm \
+  --bind unix:/run/xinnai/gunicorn.sock \
+  --workers 4 \
+  --threads 2 \
+  --timeout 120 \
+  --access-logfile - \
+  --error-logfile -
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

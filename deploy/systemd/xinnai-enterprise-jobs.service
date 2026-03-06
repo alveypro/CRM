@@ -1,0 +1,11 @@
+[Unit]
+Description=Xinnai CRM Enterprise Scheduled Jobs
+After=network.target
+
+[Service]
+Type=oneshot
+User=xinnai
+Group=xinnai
+WorkingDirectory=/opt/xinnai/xinnai-crm
+EnvironmentFile=/opt/xinnai/env/backend.env
+ExecStart=/opt/xinnai/venv/bin/python /opt/xinnai/xinnai-crm/backend/manage.py run_enterprise_jobs --actor system

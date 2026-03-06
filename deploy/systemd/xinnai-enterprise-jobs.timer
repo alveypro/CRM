@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Xinnai CRM enterprise jobs every 10 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+Unit=xinnai-enterprise-jobs.service
+
+[Install]
+WantedBy=timers.target

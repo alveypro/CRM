@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>新奈自助报修入口</title>
+  <style>
+    body { margin: 0; font-family: "PingFang SC", "Microsoft YaHei", sans-serif; background: #f5f3ee; color: #1b1b1f; }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 24px 16px 60px; display: grid; gap: 16px; }
+    .card { background: #fff; border: 1px solid #eadfce; border-radius: 14px; padding: 16px; display: grid; gap: 10px; }
+    h1, h2 { margin: 0; }
+    label { display: grid; gap: 6px; font-size: 14px; }
+    input, textarea, button { border-radius: 10px; border: 1px solid #eadfce; padding: 10px; font-size: 14px; }
+    button { background: #1b1b1f; color: #fff; border: none; cursor: pointer; }
+    .muted { color: #6a5a48; font-size: 13px; }
+    .ok { color: #18663e; }
+    .err { color: #b12820; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>新奈自助报修入口</h1>
+      <div class="muted">流程：保修查询（可选） -> 提交报修 -> 查询状态</div>
+    </div>
+    <div class="card">
+      <h2>0) 保修查询（免登录）</h2>
+      <div class="muted">输入设备SN，查询保修截止日期与是否保内（如系统档案缺失会提示）。</div>
+      <label>设备SN<input id="warrantySn" placeholder="请输入设备SN" /></label>
+      <button id="warrantyBtn">查询保修</button>
+      <div id="warrantyMsg" class="muted"></div>
+      <div id="warrantyResult"></div>
+    </div>
+    <div class="card">
+      <h2>1) 提交报修</h2>
+      <label>联系人<input id="name" /></label>
+      <label>手机号<input id="phone" placeholder="请输入手机号" /></label>
+      <label>问题描述<textarea id="desc" rows="3"></textarea></label>
+      <label>产品型号<input id="model" /></label>
+      <label>设备SN（系列号，必填）<input id="sn" required /></label>
+      <label>附件上传（可选，多张）<input id="files" type="file" multiple /></label>
+      <button id="submitBtn">提交报修</button>
+      <div id="submitMsg" class="muted"></div>
+    </div>
+    <div class="card">
+      <h2>2) 查询工单状态</h2>
+      <label>工单号（可选）<input id="workOrderNo" /></label>
+      <label>手机号（可选）<input id="queryPhone" /></label>
+      <label>设备SN（可选）<input id="querySn" /></label>
+      <button id="queryBtn">查询</button>
+      <div id="queryMsg" class="muted"></div>
+      <div id="queryResult"></div>
+    </div>
+  </div>
+  <script>
+    function escapeHtml(str) {
+      if (!str) return '';
+      const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+      return String(str).replace(/[&<>"']/g, c => map[c]);
+    }
+
+    function resolveApiBase() {
+      if (window.XINNAI_API_BASE && String(window.XINNAI_API_BASE).trim()) {
+        return String(window.XINNAI_API_BASE).trim().replace(/\/$/, "");
+      }
+      if (location.protocol === "file:") {
+        return "http://127.0.0.1:8000/api";
+      }
+      if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
+        return "http://127.0.0.1:8000/api";
+      }
+      return `${location.protocol}//${location.host}/api`;
+    }
+    const api = resolveApiBase();
+    const el = (id) => document.getElementById(id);
+    const msg = (id, text, ok = true) => {
+      const node = el(id);
+      node.textContent = text;
+      node.className = ok ? "muted ok" : "muted err";
+    };
+
+    el("warrantyBtn").onclick = async () => {
+      const device_sn = el("warrantySn").value.trim();
+      if (!device_sn) { msg("warrantyMsg", "请输入设备SN", false); return; }
+      const res = await fetch(`${api}/public/warranty_check/?device_sn=${encodeURIComponent(device_sn)}`);
+      const raw = await res.text();
+      if (!res.ok) { msg("warrantyMsg", `查询失败: ${raw}`, false); el("warrantyResult").textContent = ""; return; }
+      const data = JSON.parse(raw);
+      const status = data.in_warranty === true ? "保内" : data.in_warranty === false ? "过保" : "未知";
+      msg("warrantyMsg", data.hint ? `查询成功（提示：${data.hint}）` : "查询成功", true);
+      el("warrantyResult").innerHTML = `
+        <div class="card" style="border-style:dashed;">
+          <div>SN: ${escapeHtml(data.device_sn || "-")}（${data.found ? "已建档" : "未建档"}）</div>
+          <div>型号: ${escapeHtml(data.model || "-")}</div>
+          <div>起算日期: ${escapeHtml(data.base_date || "-")}</div>
+          <div>保修(月): ${escapeHtml(String(data.warranty_months ?? "-"))}</div>
+          <div>截止/状态: ${escapeHtml(data.warranty_end_date || "-")} / ${escapeHtml(status)}</div>
+        </div>
+      `;
+    };
+
+    el("submitBtn").onclick = async () => {
+      const contact_phone = el("phone").value.trim();
+      const contact_name = el("name").value.trim();
+      const description = el("desc").value.trim();
+      const device_sn = el("sn").value.trim();
+      if (!contact_phone || !contact_name || !description || !device_sn) {
+        msg("submitMsg", "请完整填写联系人、手机号、问题描述、设备SN（系列号）", false);
+        return;
+      }
+      const fd = new FormData();
+      fd.append("contact_phone", contact_phone);
+      fd.append("contact_name", contact_name);
+      fd.append("description", description);
+      fd.append("product_model", el("model").value.trim());
+      fd.append("device_sn", device_sn);
+      const files = el("files").files || [];
+      for (const f of files) {
+        fd.append("files", f);
+      }
+      const res = await fetch(`${api}/public/report/`, { method: "POST", body: fd });
+      const raw = await res.text();
+      if (!res.ok) {
+        msg("submitMsg", `提交失败: ${raw}`, false);
+        return;
+      }
+      const data = JSON.parse(raw);
+      el("workOrderNo").value = data.work_order_no || "";
+      el("queryPhone").value = el("phone").value.trim();
+      msg("submitMsg", `提交成功，工单号：${escapeHtml(data.work_order_no)}`, true);
+    };
+
+    el("queryBtn").onclick = async () => {
+      const work_order_no = el("workOrderNo").value.trim();
+      const contact_phone = el("queryPhone").value.trim();
+      const device_sn = el("querySn").value.trim();
+      if (!work_order_no && !contact_phone && !device_sn) {
+        msg("queryMsg", "请至少填写工单号、手机号、设备SN中的一项", false);
+        return;
+      }
+      const params = new URLSearchParams();
+      if (work_order_no) params.set("work_order_no", work_order_no);
+      if (contact_phone) params.set("contact_phone", contact_phone);
+      if (device_sn) params.set("device_sn", device_sn);
+      const res = await fetch(`${api}/public/status/?${params.toString()}`);
+      const raw = await res.text();
+      if (!res.ok) {
+        msg("queryMsg", `查询失败: ${raw}`, false);
+        el("queryResult").textContent = "";
+        return;
+      }
+      const data = JSON.parse(raw);
+      msg("queryMsg", "查询成功", true);
+      const result = el("queryResult");
+      result.textContent = "";
+      const card = document.createElement("div");
+      card.className = "card";
+      const lines = [
+        `工单号: ${data.work_order_no || '-'}`,
+        `状态: ${data.status_label || '-'}`,
+        `下一步: ${data.next_action || '-'}`,
+        `SLA剩余: ${data.sla_remaining_hours || '-'} 小时`,
+      ];
+      lines.forEach(line => {
+        const div = document.createElement("div");
+        div.textContent = line;
+        card.appendChild(div);
+      });
+      result.appendChild(card);
+    };
+  </script>
+</body>
+</html>

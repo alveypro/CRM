@@ -1,0 +1,83 @@
+# Replace placeholders before use:
+#   __SERVER_NAME__ -> your domain (e.g. crm.example.com)
+#   __SSL_CERT__    -> fullchain.pem path
+#   __SSL_KEY__     -> privkey.pem path
+#   __APP_ROOT__    -> app root (e.g. /opt/xinnai/xinnai-crm)
+
+server {
+    listen 80;
+    server_name __SERVER_NAME__;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name __SERVER_NAME__;
+
+    ssl_certificate __SSL_CERT__;
+    ssl_certificate_key __SSL_KEY__;
+    ssl_session_timeout 1d;
+    ssl_session_cache shared:SSL:10m;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    client_max_body_size 30m;
+
+    # Static CRM frontend
+    root __APP_ROOT__/static;
+    index portal.html;
+
+    # Public homepage (no internal modules)
+    location = / {
+        try_files /portal.html =404;
+    }
+
+    # Internal CRM workspace entrypoint
+    location = /crm {
+        try_files /index.html =404;
+    }
+
+    location = /crm/ {
+        return 301 /crm;
+    }
+
+    # Keep old internal entrypoint compatible
+    location = /index.html {
+        return 301 /crm;
+    }
+
+    # Other static assets
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Django admin + API via gunicorn socket
+    location /api/ {
+        include proxy_params;
+        proxy_pass http://unix:/run/xinnai/gunicorn.sock;
+        proxy_read_timeout 180;
+    }
+
+    location /zh-hans/admin/ {
+        include proxy_params;
+        proxy_pass http://unix:/run/xinnai/gunicorn.sock;
+        proxy_read_timeout 180;
+    }
+
+    location /admin/ {
+        include proxy_params;
+        proxy_pass http://unix:/run/xinnai/gunicorn.sock;
+        proxy_read_timeout 180;
+    }
+
+    # Django media uploads
+    location /media/ {
+        alias __APP_ROOT__/backend/media/;
+        autoindex off;
+    }
+
+    # Django collected static files (admin/css/js)
+    location /django-static/ {
+        alias __APP_ROOT__/backend/staticfiles/;
+        autoindex off;
+    }
+}

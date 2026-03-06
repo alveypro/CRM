@@ -1,0 +1,1 @@
+work_order_no,source,report_channel,contact_name,contact_phone,contact_email,product_name,product_model,device_sn,ship_date,first_use_date,issue_date,report_date,description,error_code,affects_therapy,still_in_use,connected_to_patient,injury_flag,initial_judgement,suggest_escalation,customer_id,agent_id

@@ -1,0 +1,25 @@
+{
+  "timestamp": "2026-02-22T01:52:58.894555+00:00",
+  "stress_create": {
+    "total": 80,
+    "ok": 80,
+    "errors": 0,
+    "p50_ms": 70.04,
+    "p95_ms": 291.95,
+    "p99_ms": 648.31,
+    "avg_ms": 104.27
+  },
+  "stress_update": {
+    "total": 80,
+    "ok": 80,
+    "errors": 0,
+    "p50_ms": 104.06,
+    "p95_ms": 207.25,
+    "p99_ms": 276.1,
+    "avg_ms": 117.61
+  },
+  "fuzz": {
+    "total": 40,
+    "failures": 40
+  }
+}
